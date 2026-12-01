@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -51,9 +51,9 @@ export async function POST(req: NextRequest) {
       ? `\n\nClass profile — "${classContext.className}": ${classContext.courseType}${classContext.weakAreas?.length ? `, known weak areas: ${classContext.weakAreas.join(', ')}` : ''}. Factor these into your focus recommendation.`
       : ''
 
-    const response = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o',
+    const response = await createChatCompletion({
       max_tokens: 4096,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert EFL writing coach. Analyse student writing, identify errors, and provide clear constructive feedback. Return valid JSON only.' },
         {
@@ -111,7 +111,7 @@ Type must be one of: grammar, vocabulary, punctuation, wordOrder, articleUsage`,
 
     return NextResponse.json(result)
   } catch (error) {
-    console.error('[correct-writing]', error)
+    logAIError('correct-writing', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

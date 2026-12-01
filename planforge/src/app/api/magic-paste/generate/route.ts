@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -429,7 +429,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Cap the raw paste at 200 KB. Any legitimate article/URL fits comfortably;
-    // this stops a client from streaming multi-MB payloads into the OpenAI
+    // this stops a client from streaming multi-MB payloads into the model
     // prompt (later code truncates to ~12K, but only after buffering).
     if (typeof pastedContent === 'string' && pastedContent.length > 200_000) {
       return NextResponse.json({ error: 'Pasted content too large (200 KB max)' }, { status: 413 })
@@ -490,9 +490,9 @@ export async function POST(req: NextRequest) {
     const { content, sourceLabel, contentNote } = extraction
     const truncated = truncateContent(content)
 
-    const aiResponse = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o',
+    const aiResponse = await createChatCompletion({
       max_tokens: 6000,
+      response_format: { type: 'json_object' },
       messages: [
         {
           role: 'system',
@@ -549,7 +549,7 @@ export async function POST(req: NextRequest) {
       contentNote,
     })
   } catch (error) {
-    console.error('[magic-paste/generate]', error)
+    logAIError('magic-paste/generate', error)
     return NextResponse.json(
       { error: 'We couldn\'t create a lesson right now. Please try again, or paste the text directly into the box above.' },
       { status: 500 }

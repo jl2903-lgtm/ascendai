@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -53,9 +53,9 @@ export async function POST(req: NextRequest) {
       ? `\n- Teaching context: ${classContext.className} — ${classContext.cefrLevel} ${classContext.studentNationality} students, ${classContext.courseType}`
       : ''
 
-    const response = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o',
+    const response = await createChatCompletion({
       max_tokens: 2048,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert career coach specialising in TEFL/ESL job applications. Write genuine, human, compelling application materials. No corporate jargon. Return JSON only.' },
         {
@@ -100,7 +100,7 @@ Warm, genuine tone. Show real passion for teaching. No clichés. Return JSON onl
 
     return NextResponse.json(result)
   } catch (error) {
-    console.error('[generate-job-application]', error)
+    logAIError('generate-job-application', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

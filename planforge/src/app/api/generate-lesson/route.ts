@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -9,8 +9,8 @@ import { ensureProfile } from '@/lib/supabase/ensure-profile'
 import { boundedString, boundedInt, boundedStringArray } from '@/lib/input-caps'
 import type { LessonFormData, LessonContent, ClassContext } from '@/types'
 
-// GPT-4o lesson generation typically runs 20-40s. Vercel Pro's default 60s
-// timeout is tight; raise it so slow days don't 504.
+// Lesson generation typically runs well into the tens of seconds. Vercel Pro's
+// default 60s timeout is tight; raise it so slow days don't 504.
 export const maxDuration = 60
 
 const SYSTEM_PROMPT = `You are an expert TEFL/EFL curriculum designer with 15 years of experience teaching English as a Foreign Language across Asia, Europe, and Latin America. You create highly practical, communicative, student-centred lesson plans that follow best practices in ELT methodology. You understand the specific linguistic challenges that learners from different L1 backgrounds face when learning English. Always return your response as a valid JSON object only, with no additional text.`
@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    // Cap every free-form field before it flows into the OpenAI prompt.
+    // Cap every free-form field before it flows into the model prompt.
     // Prevents (a) prompt-injection payloads inflating the token budget,
     // (b) a client sending `length: "999999999"` and having it stored,
     // (c) arbitrary types crashing string ops downstream.
@@ -191,9 +191,9 @@ export async function POST(req: NextRequest) {
     // activity generator here — that's deferred until the teacher actually
     // clicks "Teach this lesson" so the initial generate stays fast (~20–30s)
     // and free-tier doesn't pay for activities they may never use.
-    const planRes = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o',
+    const planRes = await createChatCompletion({
       max_tokens: 6000,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: buildPrompt(body, body.classContext) },
@@ -271,10 +271,8 @@ export async function POST(req: NextRequest) {
     // might still be deployed. New clients should use `id` to redirect.
     return NextResponse.json({ id: saved.id, lesson: lessonContent })
   } catch (error) {
-    // Log full error object (not just message) — class name, stack, cause.
-    // Most useful for spotting OpenAI 401s, network failures, JSON-parse
-    // surprises that escaped the inner try.
-    console.error('[generate-lesson]', error)
+    // Full provider status, code, and message — including a missing XAI_API_KEY.
+    logAIError('generate-lesson', error)
     const debug = process.env.NODE_ENV === 'development' && error instanceof Error
       ? { debug: { name: error.name, message: error.message } }
       : {}

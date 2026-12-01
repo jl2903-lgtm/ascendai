@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/auth-helpers-nextjs'
 import { cookies } from 'next/headers'
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
@@ -84,9 +84,9 @@ Provide a detailed CV review and optimisation in the following JSON format:
 Be specific and actionable. Focus on ELT-specific requirements like teaching certifications, methodology knowledge, classroom experience, and cultural adaptability.`
 
   try {
-    const message = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o-mini',
+    const message = await createChatCompletion({
       max_tokens: 2000,
+      response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: prompt }],
     })
 
@@ -105,7 +105,7 @@ Be specific and actionable. Focus on ELT-specific requirements like teaching cer
 
     return NextResponse.json(result)
   } catch (err) {
-    console.error('CV review error:', err)
+    logAIError('review-cv', err)
     return NextResponse.json({ error: 'CV review failed. Please try again.' }, { status: 500 })
   }
 }

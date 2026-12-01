@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 
@@ -40,11 +40,13 @@ export async function POST(req: NextRequest) {
       ? `\n- Teaching context: ${classContext.className} — ${classContext.cefrLevel} ${classContext.studentNationality} students, ${classContext.courseType}`
       : ''
 
-    const response = await getOpenAIClient().messages.create({
-      model: 'claude-sonnet-4-20250514',
+    const response = await createChatCompletion({
       max_tokens: 2048,
-      system: 'You are an expert career coach specialising in TEFL/ESL job applications. Write genuine, human, compelling application materials. No corporate jargon. Return JSON only.',
+      response_format: { type: 'json_object' },
       messages: [{
+        role: 'system',
+        content: 'You are an expert career coach specialising in TEFL/ESL job applications. Write genuine, human, compelling application materials. No corporate jargon. Return JSON only.',
+      }, {
         role: 'user',
         content: `Write a professional, genuine ${docType} for an ESL teaching position:
 - School type: ${schoolType}
@@ -62,7 +64,7 @@ Warm, genuine tone. Show real passion for teaching. No clichés. Return JSON onl
       }],
     })
 
-    const rawText = response.content[0].type === 'text' ? response.content[0].text : ''
+    const rawText = response.choices[0].message.content ?? ''
     let result
     try {
       result = JSON.parse(rawText)
@@ -78,7 +80,7 @@ Warm, genuine tone. Show real passion for teaching. No clichés. Return JSON onl
 
     return NextResponse.json(result)
   } catch (error) {
-    console.error('[generate-job-application]', error)
+    logAIError('generate-job-application', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

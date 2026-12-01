@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
 import { isLegacyUser } from '@/lib/constants'
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 // share_code doubles as a capability token — anyone who has it can chat with
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     // Rate-limit + subscription gate. Practice-session creation calls
-    // gpt-4o-mini and would otherwise be spam-callable by any signed-in user.
+    // the model and would otherwise be spam-callable by any signed-in user.
     if (!checkRateLimit(session.user.id, 10, 60_000)) {
       return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
     }
@@ -66,9 +66,9 @@ Rules:
 - grammar_focus: describe the main grammar structure in one clear sentence
 - practice_sentences: create exactly 5 fill-in-the-blank sentences testing vocabulary or grammar from this lesson. The sentence must make sense with the blank_word inserted.`
 
-    const response = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o-mini',
+    const response = await createChatCompletion({
       max_tokens: 2000,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert ESL materials designer. Return valid JSON only.' },
         { role: 'user', content: extractionPrompt },
@@ -111,7 +111,7 @@ Rules:
     if (error) throw error
     return NextResponse.json({ shareCode: saved.share_code })
   } catch (error) {
-    console.error('[practice/create]', error)
+    logAIError('practice/create', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 // Per-message cap (chars). ESL practice turns are short — 1KB is generous
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
       sanitized.push({ role: m.role, content: m.content })
     }
 
-    // Rate limit by share code + client IP so a scanner can't burn OpenAI
+    // Rate limit by share code + client IP so a scanner can't burn model
     // spend across many session codes. This route is public by design (students
     // access via a link the teacher gives them) so we can't key on user id.
     const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
@@ -62,8 +62,7 @@ export async function POST(req: NextRequest) {
 
 Only use vocabulary and grammar structures from this lesson. Keep responses short (2-3 sentences max). Be encouraging and gently correct any errors by showing the correct form naturally in your response. Never explain grammar rules directly — just model correct usage. If they make a mistake, respond naturally using the correct form.`
 
-    const response = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o-mini',
+    const response = await createChatCompletion({
       max_tokens: 200,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -74,7 +73,7 @@ Only use vocabulary and grammar structures from this lesson. Keep responses shor
     const reply = response.choices[0].message.content ?? ''
     return NextResponse.json({ reply })
   } catch (error) {
-    console.error('[practice/chat]', error)
+    logAIError('practice/chat', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

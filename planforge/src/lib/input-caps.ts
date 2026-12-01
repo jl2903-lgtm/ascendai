@@ -1,7 +1,7 @@
 /**
  * Coerce an unknown value to a bounded string. Non-string types come back as
  * empty string. Anything above `max` chars is truncated at the boundary so
- * a caller can't blow the OpenAI token budget by pasting megabytes.
+ * a caller can't blow the model token budget by pasting megabytes.
  */
 export function boundedString(value: unknown, max: number): string {
   if (typeof value !== 'string') return ''
