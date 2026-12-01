@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
       : ''
 
     const response = await createChatCompletion({
-      max_tokens: 4096,
+      max_tokens: 8000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert EFL writing coach. Analyse student writing, identify errors, and provide clear constructive feedback. Return valid JSON only.' },
@@ -87,15 +88,11 @@ Type must be one of: grammar, vocabulary, punctuation, wordOrder, articleUsage`,
       ],
     })
 
-    const rawText2 = response.choices[0].message.content ?? ''
-    let result
-    try {
-      result = JSON.parse(rawText2)
-    } catch {
-      const m = rawText2.match(/\{[\s\S]*\}/)
-      if (!m) return NextResponse.json({ error: 'Failed to parse response' }, { status: 500 })
-      result = JSON.parse(m[0])
-    }
+    const result = readJsonContent(response, {
+      scope: 'correct-writing',
+      label: 'correction',
+      stringKeys: ['correctedText'],
+    })
 
 
     // Increment monthly counter for legacy free users
@@ -112,6 +109,8 @@ Type must be one of: grammar, vocabulary, punctuation, wordOrder, articleUsage`,
     return NextResponse.json(result)
   } catch (error) {
     logAIError('correct-writing', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

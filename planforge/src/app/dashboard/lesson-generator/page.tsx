@@ -124,6 +124,11 @@ export default function LessonGeneratorPage() {
       // lesson view page; activity generation is deferred to "Teach this
       // lesson". Older payloads without `id` fall back to in-page rendering.
       if (data?.id) {
+        const saved = data.lesson
+        if (!saved?.title || !saved?.overview || !Array.isArray(saved?.exercises) || saved.exercises.length === 0) {
+          toast.error('The lesson came back empty. Please try again.')
+          return
+        }
         if (fromOnboarding) sessionStorage.setItem('tyoutorpro:show-celebration', '1')
         window.location.href = `/lessons/${data.id}`
         return

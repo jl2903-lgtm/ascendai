@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
       : ''
 
     const response = await createChatCompletion({
-      max_tokens: 4096,
+      max_tokens: 8000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert TEFL trainer who helps teachers ace job interviews. Create polished, methodologically strong demo lesson plans with clear pedagogical explanations. Return valid JSON only.' },
@@ -87,15 +88,12 @@ Return JSON only:
       ],
     })
 
-    const rawText = response.choices[0].message.content ?? ''
-    let result
-    try {
-      result = JSON.parse(rawText)
-    } catch {
-      const m = rawText.match(/\{[\s\S]*\}/)
-      if (!m) return NextResponse.json({ error: 'Failed to parse response' }, { status: 500 })
-      result = JSON.parse(m[0])
-    }
+    const result = readJsonContent(response, {
+      scope: 'generate-demo-lesson',
+      label: 'demo lesson',
+      stringKeys: ['title'],
+      arrayKeys: ['stages'],
+    })
 
     // Increment monthly counter for legacy free users
     if (legacy) {
@@ -111,6 +109,8 @@ Return JSON only:
     return NextResponse.json(result)
   } catch (error) {
     logAIError('generate-demo-lesson', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

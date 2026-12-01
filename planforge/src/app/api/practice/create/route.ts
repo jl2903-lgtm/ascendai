@@ -4,6 +4,7 @@ import { createRouteClient } from '@/lib/supabase/route-handler'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
 import { isLegacyUser } from '@/lib/constants'
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 // share_code doubles as a capability token — anyone who has it can chat with
@@ -67,7 +68,7 @@ Rules:
 - practice_sentences: create exactly 5 fill-in-the-blank sentences testing vocabulary or grammar from this lesson. The sentence must make sense with the blank_word inserted.`
 
     const response = await createChatCompletion({
-      max_tokens: 2000,
+      max_tokens: 4000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert ESL materials designer. Return valid JSON only.' },
@@ -75,15 +76,12 @@ Rules:
       ],
     })
 
-    const rawText = response.choices[0].message.content ?? ''
-    let extracted: { vocabulary: unknown[]; grammar_focus: string; practice_sentences: unknown[] }
-    try {
-      extracted = JSON.parse(rawText)
-    } catch {
-      const match = rawText.match(/\{[\s\S]*\}/)
-      if (!match) return NextResponse.json({ error: 'Failed to parse AI response' }, { status: 500 })
-      extracted = JSON.parse(match[0])
-    }
+    const extracted = readJsonContent<{ vocabulary: unknown[]; grammar_focus: string; practice_sentences: unknown[] }>(response, {
+      scope: 'practice/create',
+      label: 'practice session',
+      stringKeys: ['grammar_focus'],
+      arrayKeys: ['vocabulary', 'practice_sentences'],
+    })
 
     // Generate unique share_code
     let shareCode = generateShareCode()
@@ -112,6 +110,8 @@ Rules:
     return NextResponse.json({ shareCode: saved.share_code })
   } catch (error) {
     logAIError('practice/create', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readTextContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 // Per-message cap (chars). ESL practice turns are short — 1KB is generous
@@ -63,17 +64,19 @@ export async function POST(req: NextRequest) {
 Only use vocabulary and grammar structures from this lesson. Keep responses short (2-3 sentences max). Be encouraging and gently correct any errors by showing the correct form naturally in your response. Never explain grammar rules directly — just model correct usage. If they make a mistake, respond naturally using the correct form.`
 
     const response = await createChatCompletion({
-      max_tokens: 200,
+      max_tokens: 800,
       messages: [
         { role: 'system', content: systemPrompt },
         ...sanitized.slice(-MAX_HISTORY),
       ],
     })
 
-    const reply = response.choices[0].message.content ?? ''
+    const reply = readTextContent(response, 'practice/chat')
     return NextResponse.json({ reply })
   } catch (error) {
     logAIError('practice/chat', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

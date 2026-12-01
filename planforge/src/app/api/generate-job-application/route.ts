@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
       : ''
 
     const response = await createChatCompletion({
-      max_tokens: 2048,
+      max_tokens: 4000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert career coach specialising in TEFL/ESL job applications. Write genuine, human, compelling application materials. No corporate jargon. Return JSON only.' },
@@ -77,15 +78,11 @@ Warm, genuine tone. Show real passion for teaching. No clichés. Return JSON onl
       ],
     })
 
-    const rawText = response.choices[0].message.content ?? ''
-    let result
-    try {
-      result = JSON.parse(rawText)
-    } catch {
-      const m = rawText.match(/\{[\s\S]*\}/)
-      if (!m) return NextResponse.json({ error: 'Failed to parse response' }, { status: 500 })
-      result = JSON.parse(m[0])
-    }
+    const result = readJsonContent(response, {
+      scope: 'generate-job-application',
+      label: 'application',
+      stringKeys: ['content'],
+    })
 
     // Increment monthly counter for legacy free users
     if (legacy) {
@@ -101,6 +98,8 @@ Warm, genuine tone. Show real passion for teaching. No clichés. Return JSON onl
     return NextResponse.json(result)
   } catch (error) {
     logAIError('generate-job-application', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

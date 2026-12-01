@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "sync-ghl": "npx tsx scripts/sync-users-to-ghl.ts"
+    "sync-ghl": "npx tsx scripts/sync-users-to-ghl.ts",
+    "test:xai": "npx tsx scripts/test-xai-message.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

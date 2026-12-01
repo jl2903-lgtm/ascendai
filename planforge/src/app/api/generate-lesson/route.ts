@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -192,7 +193,9 @@ export async function POST(req: NextRequest) {
     // clicks "Teach this lesson" so the initial generate stays fast (~20–30s)
     // and free-tier doesn't pay for activities they may never use.
     const planRes = await createChatCompletion({
-      max_tokens: 6000,
+      // Visible-output cap. Reasoning tokens are not counted against it.
+      // https://docs.x.ai/developers/rest-api-reference/inference/chat-completions
+      max_tokens: 12000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
@@ -200,15 +203,13 @@ export async function POST(req: NextRequest) {
       ],
     })
 
-    const rawText = planRes.choices[0].message.content ?? ''
-    let lessonContent: LessonContent
-    try {
-      lessonContent = JSON.parse(rawText)
-    } catch {
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/)
-      if (!jsonMatch) return NextResponse.json({ error: 'Failed to parse AI response' }, { status: 500 })
-      lessonContent = JSON.parse(jsonMatch[0])
-    }
+    const lessonContent = readJsonContent<LessonContent>(planRes, {
+      scope: 'generate-lesson',
+      label: 'lesson',
+      stringKeys: ['title'],
+      objectKeys: ['overview'],
+      arrayKeys: ['exercises'],
+    })
 
     // Auto-save the lesson with activities=null and activities_status=
     // 'not_started'. Stage 2 fills these in on demand.
@@ -273,6 +274,8 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     // Full provider status, code, and message — including a missing XAI_API_KEY.
     logAIError('generate-lesson', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     const debug = process.env.NODE_ENV === 'development' && error instanceof Error
       ? { debug: { name: error.name, message: error.message } }
       : {}

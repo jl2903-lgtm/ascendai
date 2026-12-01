@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/auth-helpers-nextjs'
 import { cookies } from 'next/headers'
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readTextContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
 import { isLegacyUser } from '@/lib/constants'
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const message = await createChatCompletion({
-      max_tokens: 1024,
+      max_tokens: 2048,
       messages: [
         {
           role: 'user',
@@ -94,10 +95,12 @@ export async function POST(req: NextRequest) {
       ],
     })
 
-    const transcription = message.choices[0].message.content ?? ''
+    const transcription = readTextContent(message, 'transcribe-handwriting')
     return NextResponse.json({ transcription })
   } catch (err) {
     logAIError('transcribe-handwriting', err)
+    const friendly = aiRouteError(err)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Transcription failed. Please try again.' }, { status: 500 })
   }
 }
