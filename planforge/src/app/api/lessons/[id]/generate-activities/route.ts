@@ -5,6 +5,7 @@ import { ensureProfile } from '@/lib/supabase/ensure-profile'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { isLegacyUser } from '@/lib/constants'
 import { generateActivitiesRaw } from '@/lib/activities/generate'
+import { logAIError } from '@/lib/xai'
 import { resolveActivityImages } from '@/lib/activities/unsplash'
 import { shuffleMcqOptions } from '@/lib/activities/shuffle'
 import {
@@ -339,7 +340,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
         } else {
           // Non-validation failure (model API down, network, etc.) — don't
           // retry, those rarely fix themselves on a second call within ms.
-          console.error('[generate-activities] generation error', { requestId, attempt, err })
+          logAIError('generate-activities', err, { requestId, attempt })
           break
         }
       }
@@ -358,7 +359,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
 
     return NextResponse.json({ status: 'failed', error: FRIENDLY_ERROR, requestId }, { status: 500 })
   } catch (err) {
-    console.error('[generate-activities] unexpected', { requestId, err })
+    logAIError('generate-activities', err, { requestId, unexpected: true })
     return NextResponse.json({ error: FRIENDLY_ERROR, requestId }, { status: 500 })
   }
 }

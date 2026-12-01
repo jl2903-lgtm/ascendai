@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -50,9 +50,9 @@ export async function POST(req: NextRequest) {
       ? `\n\nClass profile context — "${classContext.className}": ${classContext.courseType}, ${classContext.studentNationality} students${classContext.weakAreas?.length ? `, weak areas: ${classContext.weakAreas.join(', ')}` : ''}. Design the demo lesson with these students in mind.`
       : ''
 
-    const response = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o',
+    const response = await createChatCompletion({
       max_tokens: 4096,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert TEFL trainer who helps teachers ace job interviews. Create polished, methodologically strong demo lesson plans with clear pedagogical explanations. Return valid JSON only.' },
         {
@@ -110,7 +110,7 @@ Return JSON only:
 
     return NextResponse.json(result)
   } catch (error) {
-    console.error('[generate-demo-lesson]', error)
+    logAIError('generate-demo-lesson', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

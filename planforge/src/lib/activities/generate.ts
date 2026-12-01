@@ -1,9 +1,9 @@
 // Server-side helper: generate a structured `activities[]` array for a lesson.
-// We use OpenAI tool-calling to force the model into our JSON schema, then
+// We use Grok tool-calling to force the model into our JSON schema, then
 // validate with Zod. Lives alongside (not replacing) the legacy plan generator
 // so existing PDF / view flows keep working.
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion } from '@/lib/xai'
 import {
   Activity,
   generateActivityId,
@@ -11,7 +11,10 @@ import {
 } from './schema'
 import type { LessonFormData, ClassContext, LessonContent } from '@/types'
 
-// JSON Schema for the OpenAI tool. Structurally mirrors Zod schema in ./schema.ts.
+// JSON Schema for the Grok tool. Structurally mirrors Zod schema in ./schema.ts.
+// xAI treats tool parameters as strict JSON Schema (oneOf, const, minItems,
+// and numeric bounds are enforced). See
+// https://docs.x.ai/developers/model-capabilities/text/structured-outputs
 //
 // v3.1 changes:
 //   - image_url is gone from the tool schema. The model writes image_query;
@@ -509,8 +512,6 @@ EXAMPLE teaching_guidance for a multiple_choice activity on "binge-watching":
 Call the generate_lesson_activities tool with the resulting array. Do not include commentary outside the tool call.`
 }
 
-const MODEL = 'gpt-4o'
-
 // Single-half generation. Internal — used by generateActivitiesRaw which
 // orchestrates the two parallel halves.
 async function generateOneHalf(
@@ -520,14 +521,16 @@ async function generateOneHalf(
   half: 'first' | 'second',
   retryHint?: string,
 ): Promise<unknown[]> {
-  const client = getOpenAIClient()
   const base = buildPrompt(data, classContext, plan, half)
   const userMessage = retryHint ? `${base}\n\nRETRY NOTE: ${retryHint}` : base
-  const completion = await client.chat.completions.create({
-    model: MODEL,
+  // 240s stays under this route's maxDuration of 300s. The shared client
+  // timeout is 55s, which is too short for a half-lesson tool call.
+  const completion = await createChatCompletion({
     temperature: 0.3,
-    // Half the prompt = roughly half the output. 9000 is generous for a
-    // single half (~10–13 activities at 90 min) without hitting any wall.
+    // Half the prompt = roughly half the output. 9000 is the visible-text
+    // budget. xAI does not count function-call tokens against
+    // max_completion_tokens, so the activity-count targets in the prompt
+    // are what bound the tool JSON.
     max_tokens: 9000,
     messages: [
       { role: 'system', content: SYSTEM },
@@ -544,7 +547,7 @@ async function generateOneHalf(
       },
     ],
     tool_choice: { type: 'function', function: { name: 'generate_lesson_activities' } },
-  })
+  }, { timeoutMs: 240_000 })
 
   const call = completion.choices[0]?.message?.tool_calls?.[0]
   if (!call || call.type !== 'function') throw new Error(`No tool call in ${half}-half response`)

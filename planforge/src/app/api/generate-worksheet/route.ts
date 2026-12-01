@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
-import { getOpenAIClient } from '@/lib/openai'
+import { createChatCompletion, logAIError } from '@/lib/xai'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -125,9 +125,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    const response = await getOpenAIClient().chat.completions.create({
-      model: 'gpt-4o',
+    const response = await createChatCompletion({
       max_tokens: 4096,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert ESL/EFL materials writer. Create engaging, pedagogically sound worksheets. Return valid JSON only, no markdown.' },
         { role: 'user', content: buildPrompt(body, body.classContext) },
@@ -168,7 +168,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(worksheetContent)
   } catch (error) {
-    console.error('[generate-worksheet]', error)
+    logAIError('generate-worksheet', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
