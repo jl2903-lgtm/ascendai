@@ -4,6 +4,7 @@
 // so existing PDF / view flows keep working.
 
 import { createChatCompletion } from '@/lib/xai'
+import { readActivities } from '@/lib/xai-message'
 import {
   Activity,
   generateActivityId,
@@ -527,11 +528,10 @@ async function generateOneHalf(
   // timeout is 55s, which is too short for a half-lesson tool call.
   const completion = await createChatCompletion({
     temperature: 0.3,
-    // Half the prompt = roughly half the output. 9000 is the visible-text
-    // budget. xAI does not count function-call tokens against
+    // Visible-text budget. xAI does not count function-call tokens against
     // max_completion_tokens, so the activity-count targets in the prompt
     // are what bound the tool JSON.
-    max_tokens: 9000,
+    max_tokens: 16000,
     messages: [
       { role: 'system', content: SYSTEM },
       { role: 'user', content: userMessage },
@@ -549,11 +549,7 @@ async function generateOneHalf(
     tool_choice: { type: 'function', function: { name: 'generate_lesson_activities' } },
   }, { timeoutMs: 240_000 })
 
-  const call = completion.choices[0]?.message?.tool_calls?.[0]
-  if (!call || call.type !== 'function') throw new Error(`No tool call in ${half}-half response`)
-  const args = JSON.parse(call.function.arguments || '{}') as { activities?: unknown }
-  if (!Array.isArray(args.activities)) throw new Error(`Tool call missing activities in ${half}-half`)
-  return args.activities as unknown[]
+  return readActivities(completion, `generate-activities:${half}`)
 }
 
 // v3.2: split into two parallel halves. ~Halves total wall-time vs. the

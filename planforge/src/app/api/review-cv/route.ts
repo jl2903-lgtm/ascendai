@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/auth-helpers-nextjs'
 import { cookies } from 'next/headers'
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
@@ -85,15 +86,17 @@ Be specific and actionable. Focus on ELT-specific requirements like teaching cer
 
   try {
     const message = await createChatCompletion({
-      max_tokens: 2000,
+      max_tokens: 4000,
       response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: prompt }],
     })
 
-    const raw = message.choices[0].message.content ?? ''
-    const jsonMatch = raw.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) throw new Error('Invalid response format')
-    const result = JSON.parse(jsonMatch[0])
+    const result = readJsonContent(message, {
+      scope: 'review-cv',
+      label: 'CV review',
+      requiredKeys: ['overallScore'],
+      stringKeys: ['summary'],
+    })
 
     // Increment job-assistant counter for legacy free users only.
     if (legacy && !isPaid) {
@@ -106,6 +109,8 @@ Be specific and actionable. Focus on ELT-specific requirements like teaching cer
     return NextResponse.json(result)
   } catch (err) {
     logAIError('review-cv', err)
+    const friendly = aiRouteError(err)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'CV review failed. Please try again.' }, { status: 500 })
   }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 import { ensureProfile } from '@/lib/supabase/ensure-profile'
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -491,7 +492,7 @@ export async function POST(req: NextRequest) {
     const truncated = truncateContent(content)
 
     const aiResponse = await createChatCompletion({
-      max_tokens: 6000,
+      max_tokens: 12000,
       response_format: { type: 'json_object' },
       messages: [
         {
@@ -503,15 +504,13 @@ export async function POST(req: NextRequest) {
       ],
     })
 
-    const rawText = aiResponse.choices[0].message.content ?? ''
-    let lessonContent: LessonContent
-    try {
-      lessonContent = JSON.parse(rawText)
-    } catch {
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/)
-      if (!jsonMatch) return NextResponse.json({ error: 'Failed to parse AI response. Please try again.' }, { status: 500 })
-      lessonContent = JSON.parse(jsonMatch[0])
-    }
+    const lessonContent = readJsonContent<LessonContent>(aiResponse, {
+      scope: 'magic-paste/generate',
+      label: 'lesson',
+      stringKeys: ['title'],
+      objectKeys: ['overview'],
+      arrayKeys: ['exercises'],
+    })
 
     // Track stats
     const { data: existingStats } = await supabase
@@ -550,6 +549,8 @@ export async function POST(req: NextRequest) {
     })
   } catch (error) {
     logAIError('magic-paste/generate', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json(
       { error: 'We couldn\'t create a lesson right now. Please try again, or paste the text directly into the box above.' },
       { status: 500 }

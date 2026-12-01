@@ -69,7 +69,7 @@ export default function WorksheetBuilderPage() {
 
   const prepareWorksheet = (ws: WorksheetContent): WorksheetContent => ({
     ...ws,
-    exercises: ws.exercises.map(ex => {
+    exercises: (Array.isArray(ws.exercises) ? ws.exercises : []).map(ex => {
       if (!ex.matchingPairs || ex.matchingPairs.length === 0) return ex
       const len = ex.matchingPairs.length
       const positions = Array.from({ length: len }, (_, i) => i)
@@ -104,6 +104,10 @@ export default function WorksheetBuilderPage() {
       const data = await res.json()
       if (res.status === 402) { setShowUpgrade(true); return }
       if (!res.ok) { toast.error(data.error || 'Generation failed. Please try again.'); return }
+      if (!data?.title || !Array.isArray(data.exercises) || data.exercises.length === 0) {
+        toast.error('The worksheet came back empty. Please try again.')
+        return
+      }
       setWorksheet(prepareWorksheet(data))
     } catch {
       toast.error('Something went wrong. Please try again.')

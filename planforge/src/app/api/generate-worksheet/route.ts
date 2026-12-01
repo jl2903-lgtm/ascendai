@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-handler'
 
 import { createChatCompletion, logAIError } from '@/lib/xai'
+import { aiRouteError, readJsonContent } from '@/lib/xai-message'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { FREE_LIMITS } from '@/lib/utils'
 import { isLegacyUser } from '@/lib/constants'
@@ -126,7 +127,7 @@ export async function POST(req: NextRequest) {
     }
 
     const response = await createChatCompletion({
-      max_tokens: 4096,
+      max_tokens: 8000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are an expert ESL/EFL materials writer. Create engaging, pedagogically sound worksheets. Return valid JSON only, no markdown.' },
@@ -134,15 +135,12 @@ export async function POST(req: NextRequest) {
       ],
     })
 
-    const rawText = response.choices[0].message.content ?? ''
-    let worksheetContent: WorksheetContent
-    try {
-      worksheetContent = JSON.parse(rawText)
-    } catch {
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/)
-      if (!jsonMatch) return NextResponse.json({ error: 'Failed to parse AI response' }, { status: 500 })
-      worksheetContent = JSON.parse(jsonMatch[0])
-    }
+    const worksheetContent = readJsonContent<WorksheetContent>(response, {
+      scope: 'generate-worksheet',
+      label: 'worksheet',
+      stringKeys: ['title'],
+      arrayKeys: ['exercises'],
+    })
 
     // Track stats for all users (upsert into user_stats)
     const now = new Date()
@@ -169,6 +167,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(worksheetContent)
   } catch (error) {
     logAIError('generate-worksheet', error)
+    const friendly = aiRouteError(error)
+    if (friendly) return NextResponse.json(friendly.body, { status: friendly.status })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
